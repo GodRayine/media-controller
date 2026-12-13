@@ -1,0 +1,6 @@
+/.build/
+/output/
+__pycache__/
+*.pyc
+/tests/smtc/bin/
+/tests/smtc/obj/

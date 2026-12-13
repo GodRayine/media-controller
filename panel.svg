@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="310" height="142" viewBox="0 0 310 142" role="img" aria-labelledby="name description">
+  <title id="name">Медиапульт во время воспроизведения</title>
+  <desc id="description">Северное сияние. Вверху справа — закрепление и меню. Под названием — перемотка. Внизу — предыдущая запись, пауза и следующая запись.</desc>
+  <rect x=".5" y=".5" width="309" height="141" rx="16" fill="#F7FAFA" stroke="#CAD7D9"/>
+  <text x="17" y="20.5" font-family="Segoe UI, sans-serif" font-weight="600" font-size="14" fill="#172F39">Северное сияние</text>
+  <g transform="translate(253 15) rotate(37)" fill="none" stroke="#172F39" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-4.5-7H4.5M-3.3-7V-2.2L-5.8.9V2H5.8V.9L3.3-2.2V-7M0 2V8"/>
+  </g>
+  <g fill="#172F39"><circle cx="278" cy="15" r="1.85"/><circle cx="285" cy="15" r="1.85"/><circle cx="292" cy="15" r="1.85"/></g>
+  <rect x="17" y="34" width="277" height="8" rx="4" fill="#B5C9CB"/>
+  <rect x="17" y="34" width="116" height="8" rx="4" fill="#00776D"/>
+  <circle cx="133" cy="38" r="8" fill="#00776D" stroke="#F7FAFA" stroke-width="2"/>
+  <path d="M1 52.5H309" stroke="#D6E2E3"/>
+  <g fill="#172F39">
+    <path id="prev" d="M74 81a2.5 2.5 0 0 1 5 0v22a2.5 2.5 0 0 1-5 0zM94.4 79.9Q99 77 99 82.4v19.2q0 5.4-4.6 2.5L80.7 94.6Q77 92 80.7 89.4z"/>
+    <path transform="translate(311 0) scale(-1 1)" d="M74 81a2.5 2.5 0 0 1 5 0v22a2.5 2.5 0 0 1-5 0zM94.4 79.9Q99 77 99 82.4v19.2q0 5.4-4.6 2.5L80.7 94.6Q77 92 80.7 89.4z"/>
+  </g>
+  <circle cx="155.5" cy="92" r="29" fill="#00776D"/>
+  <g fill="#FFFFFF"><rect x="146" y="80" width="6.5" height="24" rx="2"/><rect x="158.5" y="80" width="6.5" height="24" rx="2"/></g>
+</svg>

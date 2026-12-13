@@ -1,0 +1,27 @@
+// MediaPanel for Windows x64
+#pragma code_page(65001)
+1 ICON "src/panel.ico"
+1 VERSIONINFO
+FILEVERSION 2026,4,0,0
+PRODUCTVERSION 2026,4,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "041904B0"
+  BEGIN
+   VALUE "FileDescription", "Медиапульт"
+   VALUE "FileVersion", "2026.4"
+   VALUE "ProductName", "Медиапульт"
+   VALUE "ProductVersion", "2026.4"
+   VALUE "OriginalFilename", "MediaPanel-2026.4.exe"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x419, 1200
+ END
+END
