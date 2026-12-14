@@ -23,6 +23,13 @@ public static class UiTest {
     [DllImport("user32")] public static extern bool PostMessageW(IntPtr h, int message, int w, int l);
     [DllImport("user32",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent,IntPtr after,string cls,string title);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
+    public static bool PanelInFront(IntPtr panel,IntPtr popup) {
+        while ((popup=GetWindow(popup,3))!=IntPtr.Zero) {
+            if (popup==panel) return true;
+        }
+        return false;
+    }
     [DllImport("user32")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32")] public static extern IntPtr GetWindowLongPtrW(IntPtr hwnd,int idx);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
@@ -79,6 +86,13 @@ function Send-Point($msg,$x,$y,$handle=$script:panelWindow,$factor=$script:facto
     $pos=([int]($x*$factor))+([int]($y*$factor)*65536)
     [void][UiTest]::SendMessageW($handle,$msg,0,$pos)
 }
+function Send-Slider($msg,$percent,$y) {
+    $rect=Get-Box $m
+    $pad=[int][Math]::Floor(18*$dpiScale+.5)
+    $fraction=if ($y -eq 156) {$percent/100} else {($percent-75)/75}
+    $pixel=$pad+[int](($rect.right-$rect.x-2*$pad)*$fraction)
+    Send-Point $msg $pixel ([int]($y*$dpiScale)) $m 1
+}
 function Press-At($x,$y) {
     Send-Point 513 $x $y
     Send-Point 514 $x $y
@@ -96,6 +110,7 @@ function Assert-True([bool]$ok,$label) {
     Write-Host "PASS $label"
 }
 function Get-Popup($title) {
+    if ($title) {Start-Sleep -Milliseconds 215}
     [uint32]$owner=0
     $popup=[IntPtr]::Zero
     while (($popup=[UiTest]::FindWindowExW(0,$popup,'MediaPanel.Popup',$title)) -ne [IntPtr]::Zero) {
@@ -109,12 +124,16 @@ function Test-Size($zoom) {
     $pos=Get-Box $h
     Assert-True ([Math]::Abs($pos.right-$pos.x-338*$dpiScale*$zoom/100) -le 0.51) "zoom $zoom"
     Assert-True ([Math]::Abs($pos.bottom-$pos.y-142*$dpiScale*$zoom/100) -le 0.51) "height at $zoom%"
+    if ($m -and [UiTest]::IsWindowVisible($m)) {
+        $box=Get-Box $m
+        Assert-True (($box.right-$box.x) -eq ($pos.right-$pos.x)) "matching menu width at $zoom%"
+    }
     $script:factor=($pos.right-$pos.x)/338
 }
 function Test-Title($zoom,$theme) {
     Test-Size $zoom
-    Send-Point 513 18 156 $m $dpiScale
-    Send-Point 514 18 156 $m $dpiScale
+    Send-Slider 513 0 156
+    Send-Slider 514 0 156
     Save-View $h "title-$theme-$zoom-0"
     $zero=[IO.File]::ReadAllBytes("$PWD/.build/fixture.bgra")
     [void][UiTest]::SendMessageW($m,256,39,0)
@@ -148,6 +167,24 @@ $bounds=Get-Box $h
 $script:factor=($bounds.right-$bounds.x)/338
 Start-Sleep -Milliseconds 120
 Save-View $h 'playing'
+Press-At 27 18
+Start-Sleep -Milliseconds 420
+$open=Get-Box $h
+Assert-True ($open.bottom-$open.y -gt $bounds.bottom-$bounds.y -and [UiTest]::Names($h) -like '*Скрыть обложку*') 'open without image'
+Save-View $h 'missing-cover'
+$offset=($open.bottom-$open.y)-($bounds.bottom-$bounds.y)
+Send-Point 512 169 (15+$offset/$script:factor)
+[void][UiTest]::SendMessageW($h,275,4,0)
+$tipBox=Get-Box (Get-Popup '')
+Assert-True ($tipBox.bottom -le $open.y+$offset -and $tipBox.bottom -gt $open.y) 'title tooltip above shifted title'
+Send-Point 512 169 (44+$offset/$script:factor)
+$tipBox=Get-Box (Get-Popup '')
+Assert-True ($tipBox.bottom -gt $open.y+$offset -and $tipBox.bottom -lt $open.y+$offset+44*$script:factor) 'time tooltip above shifted seek bar'
+[void][UiTest]::SendMessageW($h,675,0,0)
+Press-At 27 18
+Start-Sleep -Milliseconds 300
+$closed=Get-Box $h
+Assert-True ($closed.bottom -eq $bounds.bottom -and $closed.y -eq $bounds.y -and [UiTest]::Names($h) -like '*Показать обложку*') 'collapse to original bounds'
 Send-Point 512 241 95
 Save-View $h 'next-hover'
 Send-Point 513 241 95
@@ -211,29 +248,66 @@ Press-At 311 15
 $m=Get-Popup 'Настройки'
 Save-View $m 'settings'
 function Switch-Theme {
-    Send-Point 513 188 210 $m $dpiScale
-    Send-Point 514 188 210 $m $dpiScale
+    Send-Point 513 35 210 $m $dpiScale
+    Send-Point 514 35 210 $m $dpiScale
 }
-function Test-Theme($dark) {
+function Test-Theme($mode) {
     $data=[IO.File]::ReadAllBytes("$PWD/.build/fixture-settings.bin")
-    Assert-True ([BitConverter]::ToInt32($data,28) -eq $dark) "dark theme $dark"
+    Assert-True ([BitConverter]::ToInt32($data,28) -eq $mode) "theme mode $mode"
 }
-Switch-Theme
-Test-Theme 1
-Save-View $m 'settings-dark'
-Save-View $h 'theme-dark'
-[void][UiTest]::SendMessageW($m,256,32,0)
+function Set-TestColors($mode,$accent) {
+    [void][UiTest]::SendMessageW($h,32783,$mode,$accent)
+    Start-Sleep -Milliseconds 160
+}
+function Read-Pixel($x,$y,$window) {
+    if (![UiTest]::SendMessageW($window,32780,0,0).ToInt32()) {throw 'Pixel capture failed'}
+    $frame=[IO.File]::ReadAllBytes("$PWD/.build/fixture.bgra")
+    $r=Get-Box $window
+    $index=[int]($x*$dpiScale)+[int]($y*$dpiScale)*($r.right-$r.x)
+    return [BitConverter]::ToUInt32($frame,4*$index) -band 0xffffff
+}
 Test-Theme 0
+Set-TestColors 3 0
+Save-View $h 'theme-dark'
+Save-View $m 'settings-dark'
+Assert-True ((Read-Pixel 169 95 $h) -eq 0xbcc4d0) 'dark system accent shade'
+Set-TestColors 1 0x00d7ff
+Save-View $h 'system-dark'
+Assert-True ((Read-Pixel 169 95 $h) -eq 0xffd700) 'system accent on play button'
+Save-View $m 'system-dark-menu'
+Assert-True ((Read-Pixel 40 84 $m) -eq 0xffd700) 'system accent on open menu'
+Set-TestColors 0 0x990000
+Save-View $h 'system-light'
+Assert-True ((Read-Pixel 169 95 $h) -eq 0x000099) 'new accent on light theme'
+Set-TestColors 2 0
+Switch-Theme
+Test-Theme 2
+Save-View $m 'settings-manual-dark'
+Save-View $h 'theme-manual-dark'
+Set-TestColors 0 0x00d7ff
+Save-View $h 'manual-dark'
+Assert-True ((Read-Pixel 169 95 $h) -eq 0xffd700 -and (Read-Pixel 60 65 $h) -lt 0x444444) 'manual dark keeps theme and follows accent'
+Set-TestColors 2 0
+[void][UiTest]::SendMessageW($m,256,32,0)
+Test-Theme 3
+[void][UiTest]::SendMessageW($m,256,37,0)
+Test-Theme 2
+[void][UiTest]::SendMessageW($m,256,39,0)
+Test-Theme 3
 [void][UiTest]::SendMessageW($m,256,13,0)
-Test-Theme 1
-Send-Point 513 18 156 $m $dpiScale
-Send-Point 514 206 156 $m $dpiScale
+Test-Theme 0
+[void][UiTest]::SendMessageW($m,256,39,0)
+Test-Theme 2
+Send-Slider 513 0 156
+Send-Slider 514 100 156
 Save-View $h 'theme-dark-transparent' 1
 [void][UiTest]::SendMessageW($m,256,36,0)
 [void][UiTest]::SendMessageW($m,256,9,0)
 [void][UiTest]::SendMessageW($m,256,32,0)
+Test-Theme 3
+[void][UiTest]::SendMessageW($m,256,39,0)
 Test-Theme 0
-Assert-True ([UiTest]::Names($m) -like "*Поверх всех окон*Масштаб*Прозрачность фона*Тёмная тема*Выход*") 'MSAA menu'
+Assert-True ([UiTest]::Names($m) -like "*Поверх всех окон*Масштаб*Прозрачность фона*Тема*Выход*") 'MSAA menu'
 Send-Point 513 180 22 $m $dpiScale
 Send-Point 514 180 22 $m $dpiScale
 Assert-True (Test-Top) 'topmost'
@@ -249,10 +323,10 @@ Test-Size 100
 Save-View $h 'transparent-full' 1
 [void][UiTest]::SendMessageW($m,256,36,0)
 Save-View $h 'transparent-reset'
-Send-Point 513 18 156 $m $dpiScale
-Send-Point 512 112 156 $m $dpiScale
+Send-Slider 513 0 156
+Send-Slider 512 50 156
 Save-View $h 'transparent-half' 127
-Send-Point 514 112 156 $m $dpiScale
+Send-Slider 514 50 156
 Save-View $m 'settings-half'
 [void][UiTest]::SendMessageW($m,256,39,0)
 Save-View $h 'transparency-keyboard' 125
@@ -261,35 +335,46 @@ Save-View $h 'transparency-back' 127
 Test-Size 100
 [void][UiTest]::SendMessageW($m,256,36,0)
 $before=Get-Box $m
-Send-Point 513 206 82 $m $dpiScale
-Send-Point 514 206 82 $m $dpiScale
+Send-Slider 513 150 82
+$during=Get-Box $m
+Assert-True ($before.x -eq $during.x -and $before.y -eq $during.y -and $before.right -eq $during.right) 'stable while dragging'
+Send-Slider 514 150 82
 Test-Size 150
 Save-View $h 'zoom-150'
-Send-Point 513 18 82 $m $dpiScale
-Send-Point 514 18 82 $m $dpiScale
+Send-Slider 513 75 82
+Send-Slider 514 75 82
 Test-Size 75
 Save-View $h 'zoom-75'
-Send-Point 513 123 82 $m $dpiScale
-Send-Point 514 123 82 $m $dpiScale
+Send-Slider 513 117 82
+Send-Slider 514 117 82
 Test-Size 117
 Save-View $m 'settings-117'
 $after=Get-Box $m
-Send-Point 513 112 156 $m $dpiScale
-Send-Point 514 112 156 $m $dpiScale
+Send-Slider 513 50 156
+Send-Slider 514 50 156
 Switch-Theme
-Test-Theme 1
-Assert-True ($before.x -eq $after.x -and $before.y -eq $after.y) 'menu position'
+Test-Theme 2
+Assert-True ($after.x -eq (Get-Box $h).x) 'menu left alignment'
 [void][UiTest]::SendMessageW($m,256,27,0)
+if ([UiTest]::IsWindowVisible($m)) {
+    Assert-True ((Test-Top) -and [UiTest]::PanelInFront($h,$m)) 'topmost translucent panel above closing menu'
+}
+$timeout=[Diagnostics.Stopwatch]::StartNew()
+while ([UiTest]::IsWindowVisible($m) -and $timeout.ElapsedMilliseconds -lt 600) {Start-Sleep -Milliseconds 10}
 Assert-True (![UiTest]::IsWindowVisible($m)) 'menu closes'
 Save-View $h 'focus-returned' 127
 foreach ($i in 1..3) { [void][UiTest]::SendMessageW($h,256,9,0) }
 Save-View $h 'play-focus' 127
 Press-At 311 15
+if ([UiTest]::GetWindow($m,4) -eq [IntPtr]::Zero) {
+    Assert-True ((Test-Top) -and [UiTest]::PanelInFront($h,$m)) 'topmost translucent panel above opening menu'
+}
 $m=Get-Popup 'Настройки'
+Assert-True ([UiTest]::GetWindow($m,4) -eq $h) 'menu owner restored after opening'
 Send-Point 513 189 254 $m $dpiScale
 Send-Point 514 189 210 $m $dpiScale
 Assert-True (!$app.WaitForExit(100) -and [UiTest]::IsWindowVisible($m)) 'release outside Exit cancels'
-Test-Theme 1
+Test-Theme 2
 Send-Point 513 189 254 $m $dpiScale
 Send-Point 514 189 254 $m $dpiScale
 Assert-True ($app.WaitForExit(3000) -and $app.ExitCode -eq 0) 'exit from settings by mouse'
@@ -303,11 +388,11 @@ Save-View $h 'transparency-restored' 127
 $frame=[IO.File]::ReadAllBytes("$PWD/.build/fixture.bgra")
 $box=Get-Box $h
 $afterWidth=$box.right-$box.x
-Assert-True ($frame[4*(45+10*($afterWidth))+2] -eq 9) 'dark background restored at 50 percent'
+Assert-True ($frame[4*(45+10*($afterWidth))+2] -eq 16) 'dark background restored at 50 percent'
 Press-At 311 15
 $m=Get-Popup 'Настройки'
-Send-Point 513 18 156 $m $dpiScale
-Send-Point 514 18 156 $m $dpiScale
+Send-Slider 513 0 156
+Send-Slider 514 0 156
 [void][UiTest]::SendMessageW($m,256,27,0)
 Save-View $h 'dark-playing'
 Assert-True (Test-Top) 'restored z-order'
@@ -355,9 +440,8 @@ $m=Get-Popup 'Настройки'
 foreach ($theme in 'dark','light') {
     if ($theme -eq 'light') {Switch-Theme}
     foreach ($zoom in 75,100,150) {
-        $x=18+($zoom-75)*188/75
-        Send-Point 513 $x 84 $m $dpiScale
-        Send-Point 514 $x 84 $m $dpiScale
+        Send-Slider 513 $zoom 84
+        Send-Slider 514 $zoom 84
         Test-Title $zoom $theme
     }
 }

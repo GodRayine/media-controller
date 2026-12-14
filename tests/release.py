@@ -35,7 +35,7 @@ def quit_with_menu(panel,pid):
     return False
 
 if __name__=="__main__":
-    exe=root/"output/MediaPanel-2026.4.exe"
+    exe=root/"output/MediaPanel-2026.4.11.16.exe"
     if ui.FindWindowW("MediaPanel.Native",None): sys.exit('Close your existing panel before this test')
     p=subprocess.Popen([str(exe)])
     before=time.monotonic()

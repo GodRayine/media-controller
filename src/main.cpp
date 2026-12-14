@@ -155,7 +155,22 @@ extern "C" void start() {
     applyTop();
 #endif
     MSG msg;
+#if STAGE >= 3
+    for (;;) {
+        DWORD count=slideTimer?1:0;
+        DWORD result=MsgWaitForMultipleObjectsEx(count,&slideTimer,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        if (result==WAIT_FAILED) {
+            if (!count) break;
+            finishSlide();
+        } else if (count && result==WAIT_OBJECT_0) {
+            if (scheduleFrame()) slideFrame();
+            else finishSlide();
+        }
+        if (!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) continue;
+        if (msg.message==WM_QUIT) break;
+#else
     while(GetMessageW(&msg,nullptr,0,0)>0) {
+#endif
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

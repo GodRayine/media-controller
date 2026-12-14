@@ -1,5 +1,9 @@
 #pragma once
 #include "control_abi.h"
+#if STAGE >= 3
+#include <wincodec.h>
+extern "C" HRESULT WINAPI CreateStreamOverRandomAccessStream(IUnknown*,REFIID,void**);
+#endif
 
 using abi::Tick;
 constexpr Tick second = 10000000;
@@ -37,7 +41,7 @@ static Snapshot published;
 struct Request { Action what; LONG generation; Tick target; };
 static Request request;
 static volatile LONG generation, changes;
-enum Update {Source = 1, Track = 2, State = 4};
+enum Update {Source = 1, Track = 2, State = 4, Artwork = 8};
 
 struct Listener : IUnknown {
     const GUID& type;
@@ -76,6 +80,10 @@ template<class T> bool finish(Operation<T>* op, T* value) {
     info->Close();
     return ok;
 }
+
+#if STAGE >= 3
+#include "artwork.h"
+#endif
 
 static bool connect(Manager** manager) {
     constexpr wchar_t name[] = L"Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager";
@@ -175,7 +183,7 @@ static void publish(const Snapshot& data) {
 static Listener current(currentEvent,Source), track(trackEvent,Track);
 static Listener playback(playbackEvent,State), timeline(timeEvent,State);
 #ifdef INTEGRATION
-static constexpr wchar_t testName[]=L"MediaPanel.SelfTest.4291.";
+static constexpr wchar_t testName[]=L"Закат над горами · 4291.";
 static HRESULT testSource(Manager* mgr,Session** selected) {
     Ref<Sessions> list;
     UINT n=0;
@@ -241,6 +249,10 @@ static void run() {
         data.generation=observed;
         data.rejected=false;
         AcquireSRWLockExclusive(&lock);
+#if STAGE >= 3
+        LONG ticket=artTicket;
+        int side=artSide;
+#endif
         Request cmd=request;
         request.what=None;
         ReleaseSRWLockExclusive(&lock);
@@ -253,6 +265,22 @@ static void run() {
             }
         }
         if (observed==generation && !(changes & (Source|Track))) publish(data);
+#if STAGE >= 3
+        if ((flags & (Source|Track|Artwork)) && side && observed==generation) {
+            Cover frame={};
+            if (session) decodeCover(session.p,side,frame);
+            AcquireSRWLockExclusive(&lock);
+            if (ticket==artTicket && observed==generation) {
+                pendingCover.clear();
+                pendingCover=frame;
+                frame={};
+                coverWaiting=true;
+                PostMessageW(panel,CoverReady,ticket,observed);
+            }
+            ReleaseSRWLockExclusive(&lock);
+            frame.clear();
+        }
+#endif
         fallback=!watching || data.failure || (session && !attached);
         DWORD wait=WaitForMultipleObjects(2,waits,FALSE,fallback ? 2000 : INFINITE);
         if (wait==WAIT_TIMEOUT) {

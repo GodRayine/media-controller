@@ -21,6 +21,14 @@ static DWORD WINAPI worker(void*) {
             Snapshot live=data; live.seek=live.prev=0; live.latest=live.last=0;
             publish(live);
         } else publish(data);
+#if STAGE >= 3
+        if (InterlockedAnd(&changes,~Artwork)&Artwork) {
+            AcquireSRWLockExclusive(&lock);
+            coverWaiting=true;
+            PostMessageW(panel,CoverReady,artTicket,data.generation);
+            ReleaseSRWLockExclusive(&lock);
+        }
+#endif
         if (WaitForMultipleObjects(2,waits,FALSE,INFINITE)!=WAIT_OBJECT_0+1) break;
         AcquireSRWLockExclusive(&lock);
         Request cmd=request;

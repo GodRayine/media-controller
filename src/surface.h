@@ -56,10 +56,11 @@ struct Surface {
     // its RGB subpixel coverage toward a single coverage value, keeping the
     // same glyph metrics and stroke weight instead of switching fonts.
     void softenSubpixels(RECT a,unsigned alpha,DWORD paper) {
-        int bottom=px(32);
+        int bottom=extra+px(32);
+        if (a.top<extra) a.top=extra;
         if (alpha>=180 || a.top>=bottom) return;
         if (bottom>a.bottom) bottom=a.bottom;
-        int inset=px(titleInset);
+        int inset=px(titleZone().left);
         int left=a.left>inset?a.left:inset;
         int right=a.right<size.cx-inset?a.right:size.cx-inset;
         DWORD ink=tint(titleColor(),255)&0xffffff;
@@ -96,17 +97,20 @@ struct Surface {
         // Fade a contrasting keyline in over highly transparent backgrounds.
         // Weight it by the adjacent glyph's coverage to avoid jagged outlines.
         if (alpha>=180) return;
-        // Green distinguishes mint accents from the dark background.
-        const bool dark=colors.paper==darkPalette.paper;
-        auto matte=[dark](DWORD pixel)->unsigned {
-            unsigned green=(pixel>>8)&255;
-            return dark?(255-green):((pixel>>16)&255);
+        // Use the largest channel difference so every system accent, including
+        // saturated reds and blues, keeps its edges on transparent backgrounds.
+        auto distance=[key](DWORD pixel)->unsigned {
+            unsigned result=0;
+            for (int shift=0;shift<24;shift+=8) {
+                int diff=int((pixel>>shift)&255)-int((key>>shift)&255);
+                unsigned d=diff<0?-diff:diff;
+                if (d>result) result=d;
+            }
+            return result;
         };
-        auto weight=[matte,dark](DWORD pixel)->unsigned {
+        auto weight=[distance](DWORD pixel)->unsigned {
             if ((pixel>>24)!=255) return 0;
-            unsigned level=matte(pixel);
-            unsigned limit=dark?225:248;
-            return level>=limit?0:level<=20?limit-20:limit-level;
+            return distance(pixel);
         };
         int stride=size.cx;
         for (int y=a.top;y<a.bottom;y++) {
@@ -125,9 +129,10 @@ struct Surface {
             DWORD* row=bits+y*stride;
             for (int x=a.left;x<a.right;x++) {
                 DWORD p=row[x];
-                unsigned level=matte(p);
-                if ((p>>24)!=255 || level<=(dark?178u:165u) || level>=(dark?226u:249u)) continue;
-                unsigned drop=dark?(level-178)*75/47:(level-165)*75/83;
+                if ((p>>24)!=255) continue;
+                unsigned level=distance(p);
+                if (level>=72) continue;
+                unsigned drop=(72-level)*75/72;
                 drop=(drop*(180-alpha)+89)/179;
                 row[x]=p-tint(colors.paper,drop);
             }
@@ -154,7 +159,7 @@ struct Surface {
         }
     }
 
-#ifdef FIXTURE
+#if defined(FIXTURE) || defined(INTEGRATION)
     // Capture the same premultiplied pixels passed to Windows, with alpha intact.
     bool capture(HWND w) const {
         UpdateWindow(w);
@@ -169,7 +174,7 @@ struct Surface {
 #endif
 
     template<typename Paint>
-    void render(HWND w,UINT msg,WPARAM wp,int radius,int border,Paint draw,int transparency=0) {
+    void render(HWND w,UINT msg,WPARAM wp,int radius,int border,Paint draw,int transparency=0,[[maybe_unused]] bool mainPanel=false) {
         PAINTSTRUCT ps={};
         bool printing=msg!=WM_PAINT;
         HDC target=printing?(HDC)wp:BeginPaint(w,&ps);
@@ -190,6 +195,31 @@ struct Surface {
             // A completely zero alpha would make the drag area click-through.
             unsigned opacity=transparency==100?1:255-(255*transparency+50)/100;
             applyBackground(a,opacity);
+#if STAGE >= 3
+            // Composite after background transparency so even pure paper-colored
+            // artwork stays opaque. Reveal by clipping, never stretching.
+            if (mainPanel && cover.pixels && !strip && displayedCover.cx>0 &&
+                displayedCover.cy>0 && displayedCover.cx<=size.cx) {
+                int width=displayedCover.cx,height=displayedCover.cy;
+                int left=(size.cx-width)/2, r=px(12);
+                if (r>width/2) r=width/2;
+                if (r>height/2) r=height/2;
+                int visible=size.cy-compactHeight-px(40);
+                if (visible>height) visible=height;
+                // While zooming, keep showing the current frame until WIC finishes.
+                bool exact=width==cover.width && height==cover.height;
+                for (int y=0;y<visible;y++) {
+                    DWORD* row=bits+(px(36)+y)*size.cx+left;
+                    const DWORD* src=cover.pixels+(exact?y:y*cover.height/height)*cover.width;
+                    int dy=r-1-(y<visible/2?y:visible-1-y);
+                    for (int x=0;x<width;x++) {
+                        int dx=r-1-(x<width/2?x:width-1-x);
+                        DWORD pixel=src[exact?x:x*cover.width/width]|0xff000000;
+                        row[x]=dx>=0 && dy>=0?blend(pixel,row[x],coverage(dx,dy,r),64):pixel;
+                    }
+                }
+            }
+#endif
             if (!strip) roundCorners(radius,border,opacity);
             BLENDFUNCTION alpha={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
             POINT zero={};

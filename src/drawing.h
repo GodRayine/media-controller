@@ -82,14 +82,14 @@ static void drawPlayback(HDC dc) {
             if (i) x=-x;
             float k=down?1.27f:1.13f;
             if (pill(x*k+10,y*k,2.4f,13,2.4f) || arrow(10.5f-x*k,y*k)) return c;
-            if ((over || down) && sq(x)+sq(y)<sq(21)) return down?colors.rim:colors.mint;
+            if ((over || down) && sq(x)+sq(y)<sq(21)) return down?colors.rim:colors.hover;
             return colors.paper;
         });
     }
 }
 static COLORREF trackSample(float x,float y,float p,float radius,bool canSeek,
                             bool available,bool down) {
-    COLORREF color=down?colors.activated:colors.teal;
+    COLORREF color=down?colors.activated:colors.accent;
     if (canSeek) {
         float d=sq(x-p)+sq(y);
         if (d<sq(3.f)) return colors.glyph;
@@ -110,6 +110,15 @@ static void drawTimeline(HDC dc,int p) {
 }
 #if STAGE >= 3
 static void drawHeaderIcons(HDC dc,bool pinned,bool overPin,bool overMore,int down) {
+    raster(dc,13,4,41,32,[=](float x,float y)->COLORREF {
+        x=absf(x-27); y-=18;
+        float slope=1-2*reveal;
+        float t=(x-5-(y+2.25f*slope)*.9f*slope)/(1+.81f*sq(slope));
+        t=t>0?0:t<-5?-5:t;
+        if (sq(x-5-t)+sq(y+(2.25f+.9f*t)*slope)<1.45f) return expanded?colors.accent:colors.ink;
+        if ((hover==Art || down==Art) && sq(x)+sq(y)<sq(12.5f)) return down==Art?colors.rim:colors.hover;
+        return colors.paper;
+    });
     raster(dc,pinX-14,4,pinX+14,32,[=](float x,float y)->COLORREF {
         x-=pinX; y-=18;
         float u=pinned?absf(x):absf(.8f*x+.6f*y),v=pinned?y:.8f*y-.6f*x;
@@ -118,15 +127,15 @@ static void drawHeaderIcons(HDC dc,bool pinned,bool overPin,bool overMore,int do
                    (u<outer && v>=-6.2f && v<2.8f &&
                       (pinned || v>1.1f || u>outer-1.8f)) ||
                    (u<.9f && v>=2.8f && v<8.4f);
-        if (shape) return pinned?colors.teal:colors.ink;
+        if (shape) return pinned?colors.accent:colors.ink;
         if ((overPin || pinned || down==Pin) && sq(x)+sq(y)<sq(12.5f))
-            return down==Pin ? colors.rim : (pinned && overPin?colors.pinHover:colors.mint);
+            return down==Pin ? colors.rim : (pinned && overPin?colors.pinHover:colors.hover);
         return colors.paper;
     });
     raster(dc,moreX-14,4,moreX+14,32,[=](float x,float y)->COLORREF {
         x=absf(x-moreX); y-=18;
         if (sq(x<3.5f?x:x-7)+sq(y)<3.8f) return colors.ink;
-        if ((overMore || down==More) && sq(x)+sq(y)<sq(12.5f)) return down==More?colors.rim:colors.mint;
+        if ((overMore || down==More) && sq(x)+sq(y)<sq(12.5f)) return down==More?colors.rim:colors.hover;
         return colors.paper;
     });
 }

@@ -14,8 +14,8 @@ struct Controls final : IAccessible {
     volatile LONG count=1;
     constexpr Controls(bool isMenu): popup(isMenu) {}
     HWND window() const {return popup?menu:panel;}
-    int size() const {return popup?int(ItemCount):7;}
-    static constexpr int idOrder[8]={0,Title,Pin,More,Seek,Previous,PlayPause,Next};
+    int size() const {return popup?int(ItemCount):8;}
+    static constexpr int idOrder[9]={0,Title,Pin,More,Seek,Previous,PlayPause,Next,Art};
     int number(VARIANT v) const {
         return v.vt==VT_I4 && v.lVal>=0 && v.lVal<=size()?v.lVal:-1;
     }
@@ -47,17 +47,19 @@ struct Controls final : IAccessible {
         int n=id(v);
         if (n<0) return E_INVALIDARG;
         if (popup) {
-            const wchar_t* names[]={L"Настройки",L"Поверх всех окон",L"Масштаб",L"Прозрачность фона",L"Тёмная тема",L"Выход"};
+            const wchar_t* names[]={L"Настройки",L"Поверх всех окон",L"Масштаб",L"Прозрачность фона",L"Тема",L"Выход"};
             return string(out,names[n]);
         }
         const wchar_t* names[]={L"Медиапульт",L"Предыдущий трек",
             model.status==4?L"Пауза":L"Воспроизвести",L"Следующий трек",L"Позиция воспроизведения",
             L"Закрепить позицию",L"Настройки",model.failure?L"Нет доступа к мультимедиа":
-            !model.session?L"Ничего не играет":model.title[0]?model.title:L"Без названия"};
+            !model.session?L"Ничего не играет":model.title[0]?model.title:L"Без названия",
+            expanded?L"Скрыть обложку":L"Показать обложку"};
         return string(out,names[n]);
     }
     HRESULT get_accValue(VARIANT v,BSTR* out) override {
         wchar_t text[40];
+        if (popup && id(v)==Theme+1) return string(out,themeName());
         if (popup && (id(v)==2 || id(v)==3)) wsprintfW(text,L"%d%%",id(v)==2?prefs.zoom:prefs.transparency);
         else if (!popup && id(v)==Seek && model.last>model.first)
             wsprintfW(text,L"%d%%",MulDiv(progressX()-trackStart,100,trackLength));
@@ -68,7 +70,7 @@ struct Controls final : IAccessible {
         int n=id(v);
         if (n<0) return E_INVALIDARG;
         return integer(out,n==0?ROLE_SYSTEM_CLIENT:
-            (popup?(n==1 || n==DarkTheme+1):n==Pin)?ROLE_SYSTEM_CHECKBUTTON:(popup?(n==2 || n==3):n==Seek)?ROLE_SYSTEM_SLIDER:
+            (popup?n==1:n==Pin)?ROLE_SYSTEM_CHECKBUTTON:(popup?(n==2 || n==3):n==Seek)?ROLE_SYSTEM_SLIDER:
             n==Title?ROLE_SYSTEM_STATICTEXT:ROLE_SYSTEM_PUSHBUTTON);
     }
     HRESULT get_accState(VARIANT v,VARIANT* out) override {
@@ -78,14 +80,14 @@ struct Controls final : IAccessible {
         if (!IsWindowVisible(window())) state|=STATE_SYSTEM_INVISIBLE;
         if (!popup && n>=Previous && n<=Seek && !enabled(n)) state|=STATE_SYSTEM_UNAVAILABLE;
         if (n==(popup?1:Pin) && (popup?prefs.top:prefs.pinned)) state|=STATE_SYSTEM_CHECKED;
-        if (popup && n==DarkTheme+1 && prefs.dark) state|=STATE_SYSTEM_CHECKED;
+        if (!popup && n==Art) state|=expanded?STATE_SYSTEM_EXPANDED:STATE_SYSTEM_COLLAPSED;
         if (GetFocus()==window() && n==(popup?menuFocus+1:keyFocus)) state|=STATE_SYSTEM_FOCUSED;
         return integer(out,state);
     }
     HRESULT get_accFocus(VARIANT* out) override {
         if (GetFocus()!=window()) {out->vt=VT_EMPTY;return S_FALSE;}
         if (popup) return integer(out,menuFocus+1);
-        for (int i=1;i<=7;++i) if (idOrder[i]==keyFocus) return integer(out,i);
+        for (int i=1;i<=8;++i) if (idOrder[i]==keyFocus) return integer(out,i);
         return integer(out,0);
     }
     HRESULT get_accSelection(VARIANT* out) override {out->vt=VT_EMPTY;return S_FALSE;}
@@ -112,10 +114,11 @@ struct Controls final : IAccessible {
             if (n==1) r.bottom=r.top+mp(42);
             else if (n==2) {r.bottom=r.top+mp(116); r.top+=mp(42);}
             else if (n==3) {r.bottom=r.top+mp(188); r.top+=mp(116);}
-            else if (n==DarkTheme+1) {r.bottom=r.top+mp(exitTop); r.top+=mp(188);}
+            else if (n==Theme+1) {r.bottom=r.top+mp(exitTop); r.top+=mp(188);}
             else r.top+=mp(exitTop);
         } else {
-            RECT a=zones[n];
+            RECT a=n==Title?titleZone():zones[n];
+            if (n<=Seek || n==Title) r.top+=extra;
             r={r.left+px(a.left),r.top+px(a.top),r.left+px(a.right),r.top+px(a.bottom)};
         }
         return r;

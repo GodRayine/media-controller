@@ -29,8 +29,20 @@ template<class T> struct Ref {
     T* operator->() const {return p;}
     explicit operator bool() const {return p != nullptr;}
 };
+struct ImageRef : IInspectable {
+    virtual HRESULT Open(Operation<IInspectable*>**) = 0;
+};
 struct Properties : IInspectable {
     virtual HRESULT Title(HSTRING*) = 0;
+    virtual void unusedSubtitle()=0;
+    virtual void unusedAlbumArtist()=0;
+    virtual void unusedArtist()=0;
+    virtual void unusedAlbumTitle()=0;
+    virtual void unusedTrackNumber()=0;
+    virtual void unusedGenres()=0;
+    virtual void unusedAlbumCount()=0;
+    virtual void unusedType()=0;
+    virtual HRESULT Thumbnail(ImageRef**) = 0;
 };
 struct Timeline : IInspectable {
     virtual HRESULT Start(Tick*) = 0;

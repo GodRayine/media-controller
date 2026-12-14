@@ -21,6 +21,7 @@ def measure(stage, tag):
     user = c.WinDLL("user32")
     title = c.create_unicode_buffer(160)
     user.FindWindowW.restype = w.HWND
+    user.FindWindowExW.restype = w.HWND
     user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
     user.GetGuiResources.argtypes=[w.HANDLE,w.DWORD]
     stress = tag=="interactive" and stage=="D"
@@ -28,6 +29,12 @@ def measure(stage, tag):
     def point(window,msg,x,y):
         dpi=user.GetDpiForWindow(window)/96
         user.SendMessageW(window,msg,0,round(x*dpi)+65536*round(y*dpi))
+    def slider(window,fraction,y):
+        rect=w.RECT()
+        if not user.GetWindowRect(window,c.byref(rect)): raise c.WinError()
+        width=(rect.right-rect.left)*96/user.GetDpiForWindow(window)
+        x=18+fraction*(width-36)
+        for msg in (513,514): point(window,msg,x,y)
     last = ""
     m = Counters()
     m.size = c.sizeof(m)
@@ -51,19 +58,21 @@ def measure(stage, tag):
                         for msg in (513,514): point(w.HWND(hwnd),msg,311,15)
                         sequence=1
                     if sequence:
-                        menu=w.HWND(user.FindWindowW("MediaPanel.Popup","Настройки"))
-                        ident=w.DWORD()
-                        user.GetWindowThreadProcessId(menu,c.byref(ident))
-                        if ident.value!=p.pid or not user.IsWindowVisible(menu):
-                            raise RuntimeError("Probe menu not available")
+                        menu=None
+                        while True:
+                            menu=w.HWND(user.FindWindowExW(None,menu,"MediaPanel.Popup","Настройки"))
+                            if not menu.value: raise RuntimeError(f"Probe menu not available at {elapsed}s")
+                            ident=w.DWORD()
+                            user.GetWindowThreadProcessId(menu,c.byref(ident))
+                            if ident.value==p.pid and user.IsWindowVisible(menu): break
                         if sequence==1 and elapsed>3:
-                            for msg in (513,514): point(menu,msg,206,82)
-                            for msg in (513,514): point(menu,msg,112,156)
+                            slider(menu,1,82)
+                            slider(menu,0.5,156)
                             sequence=2
                         elif 5<elapsed<12:
                             for _ in range(5):
-                                for x in (18,206):
-                                    for msg in (513,514): point(menu,msg,x,82)
+                                for fraction in (0,1):
+                                    slider(menu,fraction,82)
                                     sequence+=1
                         samples[-1].extend(user.GetGuiResources(p._handle,i) for i in [0,1])
         time.sleep(0.1)

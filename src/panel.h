@@ -5,7 +5,7 @@ static Snapshot model;
 static bool dragging;
 static Action pending;
 static int hover, pressed;
-constexpr int Pin=5, More=6, Title=7;
+constexpr int Pin=5, More=6, Title=7, Art=8;
 constexpr int centerX=panelWidth/2, prevX=centerX-72, nextX=centerX+72;
 constexpr int pinX=panelWidth-57, moreX=panelWidth-27;
 constexpr int titleInset=panelWidth-pinX+19;
@@ -13,6 +13,7 @@ constexpr int trackStart=17, trackEnd=panelWidth-trackStart, trackLength=trackEn
 static Tick preview;
 static LONG pressedGeneration;
 static int scaleWidth=panelWidth;
+static int extra;
 static int lastPainted=-1;
 static HFONT font;
 static int px(int v) {return MulDiv(v,scaleWidth,panelWidth);}
@@ -38,7 +39,12 @@ static int progressX() {
 static constexpr RECT zones[]={{},
     {prevX-27,66,prevX+27,125},{centerX-30,65,centerX+30,126},{nextX-27,66,nextX+27,125},
     {6,32,panelWidth-5,57},{pinX-16,3,pinX+14,32},{moreX-15,3,moreX+17,32},
-    {titleInset,3,panelWidth-titleInset,32}};
+    {titleInset,3,panelWidth-titleInset,32},{10,3,44,32}};
+static RECT titleZone() {
+    RECT r=zones[Title];
+    if (extra>=px(32)) {r.left=trackStart; r.right=trackEnd;}
+    return r;
+}
 static int hit(int x,int y) {
     for (int i=Previous;i<=Seek;++i)
         if (PtInRect(&zones[i],{x,y})) return i;
@@ -80,24 +86,19 @@ static void makeTitleFont(HWND w) {
 static void layout(HWND w) {
     RECT area;
     GetClientRect(w,&area);
+    if (font && scaleWidth==area.right) return;
     scaleWidth=area.right;
     makeTitleFont(w);
     InvalidateRect(w,nullptr,FALSE);
 }
 struct Palette {
-    COLORREF paper,ink,teal,faded,line,quiet,mint,rim,passive,activated,hot,glyph,pinHover;
+    COLORREF paper,ink,accent,faded,line,quiet,hover,rim,passive,activated,hot,glyph,pinHover;
 };
 constexpr Palette lightPalette={
     RGB(248,251,250), RGB(19,45,50), RGB(0,110,101),
     RGB(159,178,177), RGB(129,148,147), RGB(81,105,106),
     RGB(223,242,238), RGB(191,207,204), RGB(218,229,226),
     RGB(0,75,72), RGB(0,129,115), RGB(255,255,255), RGB(195,232,224)
-};
-constexpr Palette darkPalette={
-    RGB(18,30,34), RGB(234,246,244), RGB(92,222,199),
-    RGB(93,117,120), RGB(107,136,139), RGB(173,197,196),
-    RGB(34,66,67), RGB(65,91,94), RGB(48,68,72),
-    RGB(55,182,163), RGB(131,240,217), RGB(8,38,38), RGB(42,84,82)
 };
 static Palette colors=lightPalette;
 static COLORREF titleColor() {
@@ -106,9 +107,16 @@ static COLORREF titleColor() {
 static COLORREF iconColor(Action id) {
     if (!model.can(id)) return colors.faded;
     if (pressed==id || pending==id) return colors.activated;
-    if (hover==id) return id==PlayPause?colors.hot:colors.teal;
-    return id==PlayPause ? colors.teal : colors.ink;
+    if (hover==id) return id==PlayPause?colors.hot:colors.accent;
+    return id==PlayPause ? colors.accent : colors.ink;
 }
+#if STAGE >= 3
+static media::Cover cover;
+static SIZE displayedCover;
+static bool expanded,loading;
+static float reveal;
+static int compactHeight;
+#endif
 #include "drawing.h"
 #include "surface.h"
 #if STAGE >= 3
@@ -122,16 +130,24 @@ static void paint(HDC dc,RECT area) {
     FillRect(dc,&area,(HBRUSH)GetStockObject(DC_BRUSH));
     SetBkMode(dc,TRANSPARENT);
     SelectObject(dc,font);
+#if STAGE >= 3
+    if (area.top<px(32))
+        drawHeaderIcons(dc,prefs.pinned,hover==Pin,hover==More || menuOpen(),headerDown);
+    if (expanded && !cover.pixels && extra>=px(60)) {
+        RECT label={0,px(32),scaleWidth,extra};
+        SetTextColor(dc,colors.quiet);
+        DrawTextW(dc,loading?L"Загрузка…":L"Нет обложки",-1,&label,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+    }
+    SetViewportOrgEx(dc,0,extra,nullptr);
+    OffsetRect(&area,0,-extra);
+#endif
     if (area.top<px(32)) {
         const wchar_t* name=model.failure?L"Нет доступа к мультимедиа":
             !model.session?L"Ничего не играет":model.title[0]?model.title:L"Без названия";
         SetTextColor(dc,titleColor());
-        // Reserve the header controls' width on both sides, including at fractional DPI.
-        int inset=px(titleInset);
+        // The title shares space with the header buttons only when collapsed.
+        int inset=px(titleZone().left);
         RECT label={inset,px(3),scaleWidth-inset,px(32)};
-#if STAGE >= 3
-        drawHeaderIcons(dc,prefs.pinned,hover==Pin,hover==More || IsWindowVisible(menu),headerDown);
-#endif
         DrawTextW(dc,name,-1,&label,DT_SINGLELINE|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX|DT_VCENTER);
     }
     if (area.top<px(58) && area.bottom>=px(32)) {
@@ -141,6 +157,7 @@ static void paint(HDC dc,RECT area) {
     if (area.bottom>=px(63)) drawPlayback(dc);
 
 #if STAGE >= 3
+    if (keyFocus>=Pin) SetViewportOrgEx(dc,0,0,nullptr);
     drawFocus(dc);
 #endif
     RestoreDC(dc,saved);
@@ -154,16 +171,19 @@ static void cancelPress() {
 }
 static bool handlePanel(HWND w,UINT msg,WPARAM wp,LPARAM lp,LRESULT& result) {
     result=0;
-    int x=logical(GET_X_LPARAM(lp)), y=logical(GET_Y_LPARAM(lp));
+    int x=logical(GET_X_LPARAM(lp)), y=logical(GET_Y_LPARAM(lp)-extra);
     switch(msg) {
     case WM_SIZE: if (wp!=SIZE_MINIMIZED) layout(w); return true;
     case WM_ERASEBKGND: result=1; return true;
-#ifdef FIXTURE
+#if defined(INTEGRATION) && STAGE >= 3
+    case WM_APP+13: result=cover.pixels?cover.height:loading?-1:0; return true;
+#endif
+#if defined(FIXTURE) || defined(INTEGRATION)
     case WM_APP+12: result=panelSurface.capture(w); return true;
 #endif
     case WM_PRINT: case WM_PAINT: case WM_PRINTCLIENT:
 #if STAGE >= 3
-        panelSurface.render(w,msg,wp,px(21),1,paint,prefs.transparency);
+        panelSurface.render(w,msg,wp,px(21),1,paint,highContrast?0:prefs.transparency,true);
 #else
         panelSurface.render(w,msg,wp,px(21),1,paint);
 #endif
@@ -174,7 +194,7 @@ static bool handlePanel(HWND w,UINT msg,WPARAM wp,LPARAM lp,LRESULT& result) {
             int p=progressX();
             if (p!=lastPainted && lastPainted>=0) {
                 int left=p<lastPainted?p:lastPainted, right=p>lastPainted?p:lastPainted;
-                RECT r={px(left-12),px(32),px(right+12),px(58)};
+                RECT r={px(left-12),extra+px(32),px(right+12),extra+px(58)};
                 InvalidateRect(w,&r,FALSE);
             }
         }
@@ -189,7 +209,7 @@ static bool handlePanel(HWND w,UINT msg,WPARAM wp,LPARAM lp,LRESULT& result) {
 #endif
             if (dragging) {
                 preview=atX(x);
-                RECT trackArea={px(5),px(32),px(panelWidth-5),px(58)};
+                RECT trackArea={px(5),extra+px(32),px(panelWidth-5),extra+px(58)};
                 InvalidateRect(w,&trackArea,FALSE);
             } else InvalidateRect(w,nullptr,FALSE);
         }
