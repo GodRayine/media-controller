@@ -48,7 +48,7 @@ def measure(stage, tag):
                 if stress:
                     elapsed=samples[-1][0]
                     if elapsed>2 and not sequence:
-                        for msg in (513,514): point(w.HWND(hwnd),msg,285,15)
+                        for msg in (513,514): point(w.HWND(hwnd),msg,311,15)
                         sequence=1
                     if sequence:
                         menu=w.HWND(user.FindWindowW("MediaPanel.Popup","Настройки"))

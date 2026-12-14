@@ -12,7 +12,9 @@ static constexpr UINT TrayEvent = WM_APP + 1;
 #if STAGE >= 1
 static constexpr UINT MediaEvent = WM_APP + 2;
 #endif
+static constexpr UINT ExitEvent = WM_APP + 3;
 static constexpr int ExitItem = 1;
+static constexpr int panelWidth=338, panelHeight=142;
 
 static void registerIcon() {
     tray.cbSize = sizeof(tray);
@@ -36,7 +38,7 @@ static void trayMenu() {
                                 pt.x, pt.y, 0, panel, nullptr);
     DestroyMenu(menu);
     PostMessageW(panel, WM_NULL, 0, 0);
-    if (choice == ExitItem) DestroyWindow(panel);
+    if (choice == ExitItem) PostMessageW(panel,ExitEvent,0,0);
 }
 
 #if STAGE >= 1
@@ -61,6 +63,7 @@ static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SetEvent(media::wake);
         return 0;
 #endif
+    case ExitEvent: DestroyWindow(w); return 0;
     case WM_CLOSE: return 0;
     case WM_SYSCOMMAND:
         if ((wp & 0xfff0) == SC_CLOSE || (wp & 0xfff0) == SC_MINIMIZE) return 0;
@@ -116,7 +119,7 @@ extern "C" void start() {
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     const int dpi = GetDpiForSystem();
-    int width = MulDiv(310,dpi,96), height = MulDiv(142,dpi,96);
+    int width = MulDiv(panelWidth,dpi,96), height = MulDiv(panelHeight,dpi,96);
     int x=(work.left+work.right-width)/2, y=(work.top+work.bottom-height)/2;
     DWORD style=WS_EX_TOOLWINDOW;
 #if STAGE >= 2

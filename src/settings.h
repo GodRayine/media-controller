@@ -12,10 +12,10 @@ static HWND menu,tip;
 static Surface menuSurface,tipSurface;
 static HFONT menuFont,captionFont,tipFont;
 static bool menuKeys;
-static int menuSwitchDown=-1,menuHot=-1;
+static int menuButtonDown=-1,menuHot=-1;
 static int headerDown;
 static bool restored;
-enum MenuItem { AlwaysOnTop, Zoom, Transparency, DarkTheme, ItemCount };
+enum MenuItem { AlwaysOnTop, Zoom, Transparency, DarkTheme, QuitApp, ItemCount };
 static int menuFocus,dragSlider,sliderHot;
 static int menuDpi;
 static int keyFocus;
@@ -51,8 +51,8 @@ static void saveSettings() {
 static void sizePanel(int dpi) {
     RECT r;
     GetWindowRect(panel,&r);
-    int w=MulDiv(310,dpi*prefs.zoom,9600);
-    int h=MulDiv(142,dpi*prefs.zoom,9600);
+    int w=MulDiv(panelWidth,dpi*prefs.zoom,9600);
+    int h=MulDiv(panelHeight,dpi*prefs.zoom,9600);
     r.right=r.left+w; r.bottom=r.top+h;
     fit(r);
     SetWindowPos(panel,nullptr,r.left,r.top,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
@@ -103,12 +103,12 @@ static void seekTip(int x) {
 }
 static void hoverHint() {
     switch(hover) {
-    case Title: showTip(model.title,120,0); break;
-    case Previous: showTip(L"Предыдущий трек",86,63); break;
-    case Next: showTip(L"Следующий трек",225,63); break;
-    case PlayPause: showTip(model.status==4 ? L"Пауза" : L"Воспроизвести",155,63); break;
-    case Pin: showTip(prefs.pinned?L"Открепить позицию":L"Закрепить позицию",253,0); break;
-    case More: showTip(L"Настройки",285,0); break;
+    case Title: showTip(model.title,centerX,0); break;
+    case Previous: showTip(L"Предыдущий трек",prevX,63); break;
+    case Next: showTip(L"Следующий трек",nextX,63); break;
+    case PlayPause: showTip(model.status==4 ? L"Пауза" : L"Воспроизвести",centerX,63); break;
+    case Pin: showTip(prefs.pinned?L"Открепить позицию":L"Закрепить позицию",pinX,0); break;
+    case More: showTip(L"Настройки",moreX,0); break;
     }
 }
 static void setZoom(int v) {
@@ -136,18 +136,24 @@ static int sliderAt(int y) {
     if (y>=mp(144) && y<=mp(169)) return Transparency;
     return 0;
 }
-static constexpr int switches[]={AlwaysOnTop,DarkTheme};
-static int switchAt(int x,int y) {
-    if (x<0 || x>=mp(224) || y<0 || y>=mp(233)) return -1;
+static constexpr int exitTop=232, menuHeight=exitTop+45;
+static constexpr int menuButtons[]={AlwaysOnTop,DarkTheme,QuitApp};
+static int buttonAt(int x,int y) {
+    if (x<0 || x>=mp(224) || y<0 || y>=mp(menuHeight)) return -1;
+    if (y>=mp(exitTop)) return QuitApp;
     return y<mp(42)?AlwaysOnTop:y>=mp(188)?DarkTheme:-1;
 }
-static void toggleSwitch(int item) {
+static void activateButton(int item) {
+    if (item==QuitApp) {
+        PostMessageW(panel,ExitEvent,0,0);
+        return;
+    }
     if (item==DarkTheme) {
         prefs.dark=!prefs.dark;
         colors=prefs.dark?darkPalette:lightPalette;
         InvalidateRect(panel,nullptr,FALSE);
         NotifyWinEvent(EVENT_OBJECT_STATECHANGE,menu,OBJID_CLIENT,DarkTheme+1);
-    } else {
+    } else if (item==AlwaysOnTop) {
         prefs.top=!prefs.top;
         applyTop();
     }
@@ -163,16 +169,26 @@ static void paintMenu(HDC dc) {
     FillRect(dc,&r,(HBRUSH)GetStockObject(DC_BRUSH));
     SetBkMode(dc,TRANSPARENT);
     SetTextColor(dc,colors.ink);
-    for (int item : switches) {
-        bool on=item==DarkTheme?prefs.dark:prefs.top;
-        int dy=item==DarkTheme?188:0;
-        COLORREF back=menuSwitchDown==item?colors.passive:menuHot==item?colors.mint:colors.paper;
+    for (int item : menuButtons) {
+        int dy=item==QuitApp?exitTop:item==DarkTheme?188:0;
+        COLORREF back=menuButtonDown==item?colors.passive:menuHot==item?colors.mint:colors.paper;
         if (back!=colors.paper) {
             SetDCBrushColor(dc,back);
             RoundRect(dc,mp(6),mp(5+dy),mp(218),mp(40+dy),mp(16),mp(16));
         }
         RECT top={mp(16),mp(5+dy),mp(167),mp(40+dy)};
-        DrawTextW(dc,item==DarkTheme?L"Тёмная тема":L"Поверх всех окон",-1,&top,DT_SINGLELINE|DT_VCENTER);
+        const wchar_t* caption=item==QuitApp?L"Выход":item==DarkTheme?L"Тёмная тема":L"Поверх всех окон";
+        DrawTextW(dc,caption,-1,&top,DT_SINGLELINE|DT_VCENTER);
+        if (item==QuitApp) {
+            raster(dc,178,dy+11,200,dy+34,[=](float x,float y)->COLORREF {
+                x-=189; y-=dy+22.5f;
+                float r=sq(x)+sq(y-1);
+                bool arc=r>=sq(6.4f) && r<=sq(8.3f) && (y>0 || absf(x)>3);
+                return arc || pill(x,y+5,1,4.5f,1) ? colors.ink : back;
+            },96,menuDpi);
+            continue;
+        }
+        bool on=item==DarkTheme?prefs.dark:prefs.top;
         raster(dc,166,10+dy,212,35+dy,[=](float x,float y)->COLORREF {
             y-=22.5f+dy;
             if (sq(x-(on?197:181))+sq(y)<sq(on?7.5f:6.5f))
@@ -222,17 +238,21 @@ static void paintMenu(HDC dc) {
     SetDCBrushColor(dc,colors.passive);
     OffsetRect(&divider,0,mp(72));
     FillRect(dc,&divider,(HBRUSH)GetStockObject(DC_BRUSH));
+    divider.top=mp(exitTop);
+    divider.bottom=divider.top+1;
+    FillRect(dc,&divider,(HBRUSH)GetStockObject(DC_BRUSH));
     if (menuKeys) {
         int dy=menuFocus==Transparency?72:0;
         RECT f={mp(6),mp(menuFocus?47+dy:5),mp(218),mp(menuFocus?114+dy:40)};
         if (menuFocus==DarkTheme) f={mp(6),mp(193),mp(218),mp(228)};
+        if (menuFocus==QuitApp) f={mp(6),mp(exitTop+5),mp(218),mp(exitTop+40)};
         outline(dc,f,mp(16),colors.teal,mp(2));
     }
     RestoreDC(dc,saved);
 }
 static void closeMenu() {
     if (dragSlider) {dragSlider=0; ReleaseCapture(); saveSettings();}
-    menuSwitchDown=-1;
+    menuButtonDown=-1;
     if (GetCapture()==menu) ReleaseCapture();
     ShowWindow(menu,SW_HIDE);
     menuSurface.release();
@@ -273,24 +293,24 @@ static LRESULT CALLBACK popupProc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_CLOSE: closeMenu(); return 0;
         case WM_LBUTTONDOWN:
             menuKeys=false;
-            if (switchAt(x,y)>=0) {
-                menuFocus=menuSwitchDown=switchAt(x,y);
+            if (buttonAt(x,y)>=0) {
+                menuFocus=menuButtonDown=buttonAt(x,y);
                 SetCapture(w);
             } else if (int slider=sliderAt(y)) {
                 menuFocus=dragSlider=slider; SetCapture(w); slide(x);
             }
             InvalidateRect(w,nullptr,FALSE); return 0;
         case WM_MOUSEMOVE: {
-            int overTop=switchAt(x,y);
+            int overButton=buttonAt(x,y);
             int overTrack=sliderAt(y);
             if (dragSlider) slide(x);
-            if (menuHot!=overTop || sliderHot!=overTrack) {
-                menuHot=overTop; sliderHot=overTrack;
+            if (menuHot!=overButton || sliderHot!=overTrack) {
+                menuHot=overButton; sliderHot=overTrack;
                 TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,w,0};
                 TrackMouseEvent(&track);
                 InvalidateRect(w,nullptr,FALSE);
             }
-            SetCursor(LoadCursorW(nullptr,overTop>=0||overTrack||dragSlider?IDC_HAND:IDC_ARROW));
+            SetCursor(LoadCursorW(nullptr,overButton>=0||overTrack||dragSlider?IDC_HAND:IDC_ARROW));
             return 0;
         }
         case WM_MOUSELEAVE:
@@ -298,14 +318,14 @@ static LRESULT CALLBACK popupProc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             InvalidateRect(w,nullptr,FALSE);
             return 0;
         case WM_LBUTTONUP: case WM_CAPTURECHANGED: case WM_CANCELMODE:
-            if (menuSwitchDown>=0 || dragSlider) {
-                int item=menuSwitchDown;
-                bool clicked=item>=0 && msg==WM_LBUTTONUP && switchAt(x,y)==item;
+            if (menuButtonDown>=0 || dragSlider) {
+                int item=menuButtonDown;
+                bool clicked=item>=0 && msg==WM_LBUTTONUP && buttonAt(x,y)==item;
                 if (dragSlider && msg==WM_LBUTTONUP) slide(x);
                 if (dragSlider) saveSettings();
-                dragSlider=0; menuSwitchDown=-1;
+                dragSlider=0; menuButtonDown=-1;
                 if (GetCapture()==w) ReleaseCapture();
-                if (clicked) toggleSwitch(item);
+                if (clicked) activateButton(item);
                 InvalidateRect(w,nullptr,FALSE);
             }
             return 0;
@@ -317,13 +337,13 @@ static LRESULT CALLBACK popupProc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
             }
             else if (wp==VK_TAB) menuFocus=(menuFocus+(GetKeyState(VK_SHIFT)<0?ItemCount-1:1))%ItemCount;
             else if (wp==VK_LEFT || wp==VK_RIGHT || wp==VK_HOME || wp==VK_END) {
-                if (menuFocus==DarkTheme) return 0;
+                if (menuFocus==DarkTheme || menuFocus==QuitApp) return 0;
                 if (!menuFocus) menuFocus=Zoom;
                 int value=menuFocus==Zoom?prefs.zoom:prefs.transparency;
                 setSlider(menuFocus,wp==VK_HOME?0:wp==VK_END?150:value+(wp==VK_LEFT?-1:1));
                 saveSettings();
-            } else if ((wp==VK_SPACE || wp==VK_RETURN) && (menuFocus==AlwaysOnTop || menuFocus==DarkTheme)) {
-                if (!(lp & (1L<<30))) toggleSwitch(menuFocus);
+            } else if ((wp==VK_SPACE || wp==VK_RETURN) && (menuFocus!=Zoom && menuFocus!=Transparency)) {
+                if (!(lp & (1L<<30))) activateButton(menuFocus);
             }
             InvalidateRect(w,nullptr,FALSE);
             return 0;
@@ -336,14 +356,14 @@ static void openMenu(bool keyboard) {
     hideTip();
     menuKeys=keyboard;
     menuFocus=sliderHot=dragSlider=0;
-    menuHot=menuSwitchDown=-1;
+    menuHot=menuButtonDown=-1;
     menuDpi=GetDpiForWindow(panel);
     if (menuFont) DeleteObject(menuFont);
     if (captionFont) DeleteObject(captionFont);
     menuFont=CreateFontW(-mp(14),0,0,0,600,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI Semibold");
     captionFont=CreateFontW(-mp(12),0,0,0,400,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
     RECT p; GetWindowRect(panel,&p);
-    int width=mp(224),height=mp(233);
+    int width=mp(224),height=mp(menuHeight);
     int y=p.bottom+mp(5);
     if (y+height>workArea(p).bottom) y=p.top-height-mp(5);
     RECT r={p.right-width,y,p.right,y+height};
@@ -359,13 +379,13 @@ static void openMenu(bool keyboard) {
 static void drawFocus(HDC dc) {
     if (GetFocus()!=panel || !keyFocus) return;
     RECT b=zones[keyFocus];
-    if (keyFocus==PlayPause) b={123,63,187,127};
+    if (keyFocus==PlayPause) b={centerX-32,63,centerX+32,127};
     if (keyFocus==Previous || keyFocus==Next) {
-        int c=keyFocus==Previous?83:227;
+        int c=keyFocus==Previous?prevX:nextX;
         b={c-24,71,c+24,119};
     }
-    if (keyFocus==More) b={269,4,297,32};
-    if (keyFocus==Pin) b={239,4,267,32};
+    if (keyFocus==More) b={moreX-14,4,moreX+14,32};
+    if (keyFocus==Pin) b={pinX-14,4,pinX+14,32};
     RECT r={px(b.left),px(b.top),px(b.right),px(b.bottom)};
     outline(dc,r,px(b.bottom-b.top),colors.teal,max(2,px(2)));
 }

@@ -46,7 +46,10 @@ struct Controls final : IAccessible {
     HRESULT get_accName(VARIANT v,BSTR* out) override {
         int n=id(v);
         if (n<0) return E_INVALIDARG;
-        if (popup) return string(out,n==0?L"Настройки":n==1?L"Поверх всех окон":n==2?L"Масштаб":n==3?L"Прозрачность фона":L"Тёмная тема");
+        if (popup) {
+            const wchar_t* names[]={L"Настройки",L"Поверх всех окон",L"Масштаб",L"Прозрачность фона",L"Тёмная тема",L"Выход"};
+            return string(out,names[n]);
+        }
         const wchar_t* names[]={L"Медиапульт",L"Предыдущий трек",
             model.status==4?L"Пауза":L"Воспроизвести",L"Следующий трек",L"Позиция воспроизведения",
             L"Закрепить позицию",L"Настройки",model.failure?L"Нет доступа к мультимедиа":
@@ -109,7 +112,8 @@ struct Controls final : IAccessible {
             if (n==1) r.bottom=r.top+mp(42);
             else if (n==2) {r.bottom=r.top+mp(116); r.top+=mp(42);}
             else if (n==3) {r.bottom=r.top+mp(188); r.top+=mp(116);}
-            else r.top+=mp(188);
+            else if (n==DarkTheme+1) {r.bottom=r.top+mp(exitTop); r.top+=mp(188);}
+            else r.top+=mp(exitTop);
         } else {
             RECT a=zones[n];
             r={r.left+px(a.left),r.top+px(a.top),r.left+px(a.right),r.top+px(a.bottom)};

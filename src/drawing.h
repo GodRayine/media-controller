@@ -2,7 +2,7 @@
 // Render each icon in small tiles into the shared window surface.
 static DWORD pixels[512]; // UI thread only, shared by every shape
 template<typename Sample>
-static void raster(HDC dc,int left,int top,int right,int bottom,Sample sample,int units=310,int widthPx=0) {
+static void raster(HDC dc,int left,int top,int right,int bottom,Sample sample,int units=panelWidth,int widthPx=0) {
     BITMAPINFO info={};
     auto& head=info.bmiHeader;
     head.biSize=sizeof(head); head.biPlanes=1; head.biBitCount=32;
@@ -65,8 +65,8 @@ static bool arrow(float x,float y) {
 }
 static void drawPlayback(HDC dc) {
     COLORREF center=iconColor(PlayPause);
-    raster(dc,125,65,185,125,[=](float x,float y)->COLORREF {
-        x-=155; y-=95;
+    raster(dc,centerX-30,65,centerX+30,125,[=](float x,float y)->COLORREF {
+        x-=centerX; y-=95;
         int radius=pressed==PlayPause?26:28;
         if (sq(x)+sq(y)>sq(radius)) return colors.paper;
         bool glyph=model.status==4 ? pill(absf(x)-6,y,3,11,2) : arrow(x+5.5f,y);
@@ -76,7 +76,7 @@ static void drawPlayback(HDC dc) {
         Action id=i?Next:Previous;
         COLORREF c=iconColor(id);
         bool down=pressed==id, over=enabled(id) && hover==id;
-        int cx=i?227:83;
+        int cx=i?nextX:prevX;
         raster(dc,cx-23,72,cx+23,118,[=](float x,float y)->COLORREF {
             x-=cx; y-=95;
             if (i) x=-x;
@@ -96,7 +96,7 @@ static COLORREF trackSample(float x,float y,float p,float radius,bool canSeek,
         if (d<sq(radius)) return color;
         if (d<sq(radius+1.5f)) return colors.paper;
     }
-    if (!pill(x-155.f,y,trackLength*.5f,3,3)) return colors.paper;
+    if (!pill(x-centerX,y,trackLength*.5f,3,3)) return colors.paper;
     if (!available) return colors.passive;
     return x<p?color:colors.line;
 }
@@ -104,14 +104,14 @@ static void drawTimeline(HDC dc,int p) {
     bool canSeek=model.can(Seek);
     bool available=model.last>model.first;
     int radius=dragging?10:hover==Seek?9:8;
-    raster(dc,5,32,306,56,[=](float x,float y) {
+    raster(dc,5,32,panelWidth-5,56,[=](float x,float y) {
         return trackSample(x,y-44,p,float(radius),canSeek,available,dragging || pending==Seek);
     });
 }
 #if STAGE >= 3
 static void drawHeaderIcons(HDC dc,bool pinned,bool overPin,bool overMore,int down) {
-    raster(dc,239,4,267,32,[=](float x,float y)->COLORREF {
-        x-=253; y-=18;
+    raster(dc,pinX-14,4,pinX+14,32,[=](float x,float y)->COLORREF {
+        x-=pinX; y-=18;
         float u=pinned?absf(x):absf(.8f*x+.6f*y),v=pinned?y:.8f*y-.6f*x;
         float outer=v<-2?3.8f:v<1?3.8f+(v+2)*.89f:6.47f;
         bool shape=(u<4.8f && v>=-7.9f && v<-6.2f) ||
@@ -123,8 +123,8 @@ static void drawHeaderIcons(HDC dc,bool pinned,bool overPin,bool overMore,int do
             return down==Pin ? colors.rim : (pinned && overPin?colors.pinHover:colors.mint);
         return colors.paper;
     });
-    raster(dc,270,4,297,32,[=](float x,float y)->COLORREF {
-        x=absf(x-283); y-=18;
+    raster(dc,moreX-14,4,moreX+14,32,[=](float x,float y)->COLORREF {
+        x=absf(x-moreX); y-=18;
         if (sq(x<3.5f?x:x-7)+sq(y)<3.8f) return colors.ink;
         if ((overMore || down==More) && sq(x)+sq(y)<sq(12.5f)) return down==More?colors.rim:colors.mint;
         return colors.paper;

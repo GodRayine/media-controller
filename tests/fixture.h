@@ -12,7 +12,7 @@ static DWORD WINAPI worker(void*) {
     for (;;) {
         data.generation=generation;
         data.updated=nowTicks();
-        lstrcpyW(data.title,index==0 ? L"Северное сияние" :
+        lstrcpyW(data.title,index==5 ? L"Sayonara" : index==0 ? L"Северное сияние" :
             L"Длинное название трека для проверки размещения и подсказки");
         if (index==2) {
             Snapshot empty={}; empty.generation=data.generation;
@@ -27,7 +27,7 @@ static DWORD WINAPI worker(void*) {
         request.what=None;
         ReleaseSRWLockExclusive(&lock);
         if (cmd.generation!=generation) continue;
-        if (cmd.what==None && (cmd.target==2 || cmd.target==3 || cmd.target==4)) {
+        if (cmd.what==None && (cmd.target>=2 && cmd.target<=5)) {
             index=cmd.target==4?0:int(cmd.target);
             InterlockedIncrement(&generation);
             continue;

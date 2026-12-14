@@ -52,9 +52,40 @@ struct Surface {
         return (alpha<<24)|(((GetRValue(color)*alpha+127)/255)<<16)|
                (((GetGValue(color)*alpha+127)/255)<<8)|((GetBValue(color)*alpha+127)/255);
     }
+    // ClearType assumes a solid backing. As the wallpaper shows through, blend
+    // its RGB subpixel coverage toward a single coverage value, keeping the
+    // same glyph metrics and stroke weight instead of switching fonts.
+    void softenSubpixels(RECT a,unsigned alpha,DWORD paper) {
+        int bottom=px(32);
+        if (alpha>=180 || a.top>=bottom) return;
+        if (bottom>a.bottom) bottom=a.bottom;
+        int inset=px(titleInset);
+        int left=a.left>inset?a.left:inset;
+        int right=a.right<size.cx-inset?a.right:size.cx-inset;
+        DWORD ink=tint(titleColor(),255)&0xffffff;
+        auto intensity=[](DWORD rgb) {
+            return int(((rgb>>16)&255)+2*((rgb>>8)&255)+(rgb&255));
+        };
+        int base=intensity(paper),range=intensity(ink)-base;
+        if (!range) return;
+        unsigned strength=(180-alpha)*64/179;
+        for (int y=a.top;y<bottom;y++) {
+            DWORD* row=bits+y*size.cx;
+            for (int x=left;x<right;x++) {
+                DWORD rgb=row[x]&0xffffff;
+                if (rgb==paper || rgb==ink) continue;
+                int coverage=(intensity(rgb)-base)*64/range;
+                if (coverage<0) coverage=0;
+                if (coverage>64) coverage=64;
+                DWORD gray=blend(ink,paper,coverage,64);
+                row[x]=blend(gray,rgb,strength,64);
+            }
+        }
+    }
     void applyBackground(RECT a,unsigned alpha) {
         DWORD background=tint(colors.paper,alpha);
         const DWORD key=(GetRValue(colors.paper)<<16)|(GetGValue(colors.paper)<<8)|GetBValue(colors.paper);
+        softenSubpixels(a,alpha,key);
         for (int y=a.top;y<a.bottom;y++) {
             DWORD* row=bits+y*size.cx;
             for (int x=a.left;x<a.right;x++) {
@@ -89,7 +120,7 @@ struct Surface {
                 if (v) row[x]=tint(colors.paper,alpha+(180-alpha)*v/228);
             }
         }
-        // Remove the background matte from partially covered edges.
+        // Ease out the matte without a sudden change in stroke weight at 30%.
         for (int y=a.top;y<a.bottom;y++) {
             DWORD* row=bits+y*stride;
             for (int x=a.left;x<a.right;x++) {
@@ -97,6 +128,7 @@ struct Surface {
                 unsigned level=matte(p);
                 if ((p>>24)!=255 || level<=(dark?178u:165u) || level>=(dark?226u:249u)) continue;
                 unsigned drop=dark?(level-178)*75/47:(level-165)*75/83;
+                drop=(drop*(180-alpha)+89)/179;
                 row[x]=p-tint(colors.paper,drop);
             }
         }

@@ -6,15 +6,17 @@ static bool dragging;
 static Action pending;
 static int hover, pressed;
 constexpr int Pin=5, More=6, Title=7;
-constexpr int trackStart=17, trackEnd=310-trackStart, trackLength=trackEnd-trackStart;
+constexpr int centerX=panelWidth/2, prevX=centerX-72, nextX=centerX+72;
+constexpr int pinX=panelWidth-57, moreX=panelWidth-27;
+constexpr int titleInset=panelWidth-pinX+19;
+constexpr int trackStart=17, trackEnd=panelWidth-trackStart, trackLength=trackEnd-trackStart;
 static Tick preview;
 static LONG pressedGeneration;
-static int scaleWidth=310;
+static int scaleWidth=panelWidth;
 static int lastPainted=-1;
 static HFONT font;
-static bool translucentText;
-static int px(int v) {return MulDiv(v,scaleWidth,310);}
-static int logical(int v) {return MulDiv(v,310,scaleWidth);}
+static int px(int v) {return MulDiv(v,scaleWidth,panelWidth);}
+static int logical(int v) {return MulDiv(v,panelWidth,scaleWidth);}
 static Tick clampTime(Tick t,Tick a,Tick b) {return t<a ? a : (t>b ? b : t);}
 static Tick atX(int x) {
     double f=double(x-trackStart)/trackLength;
@@ -33,8 +35,10 @@ static int progressX() {
     return trackStart+int((t-model.first)*double(trackLength)/(model.last-model.first)+.5);
 }
 // Logical rectangles are shared by hit testing, focus and MSAA.
-static constexpr RECT zones[]={{},{56,66,110,125},{125,65,185,126},{200,66,254,125},
-    {6,32,305,57},{237,3,267,32},{268,3,300,32},{14,3,237,32}};
+static constexpr RECT zones[]={{},
+    {prevX-27,66,prevX+27,125},{centerX-30,65,centerX+30,126},{nextX-27,66,nextX+27,125},
+    {6,32,panelWidth-5,57},{pinX-16,3,pinX+14,32},{moreX-15,3,moreX+17,32},
+    {titleInset,3,panelWidth-titleInset,32}};
 static int hit(int x,int y) {
     for (int i=Previous;i<=Seek;++i)
         if (PtInRect(&zones[i],{x,y})) return i;
@@ -71,7 +75,7 @@ static void makeTitleFont(HWND w) {
     if (font) DeleteObject(font);
     int minText=MulDiv(13,GetDpiForWindow(w),96);
     font=CreateFontW(-(px(15)<minText?minText:px(15)),0,0,0,600,0,0,0,DEFAULT_CHARSET,
-        0,0,translucentText?ANTIALIASED_QUALITY:CLEARTYPE_QUALITY,0,L"Segoe UI Semibold");
+        0,0,CLEARTYPE_QUALITY,0,L"Segoe UI Semibold");
 }
 static void layout(HWND w) {
     RECT area;
@@ -96,6 +100,9 @@ constexpr Palette darkPalette={
     RGB(55,182,163), RGB(131,240,217), RGB(8,38,38), RGB(42,84,82)
 };
 static Palette colors=lightPalette;
+static COLORREF titleColor() {
+    return model.session && !model.failure?colors.ink:colors.quiet;
+}
 static COLORREF iconColor(Action id) {
     if (!model.can(id)) return colors.faded;
     if (pressed==id || pending==id) return colors.activated;
@@ -115,17 +122,17 @@ static void paint(HDC dc,RECT area) {
     FillRect(dc,&area,(HBRUSH)GetStockObject(DC_BRUSH));
     SetBkMode(dc,TRANSPARENT);
     SelectObject(dc,font);
-    SetTextColor(dc,colors.ink);
     if (area.top<px(32)) {
         const wchar_t* name=model.failure?L"Нет доступа к мультимедиа":
             !model.session?L"Ничего не играет":model.title[0]?model.title:L"Без названия";
-        if (!model.session || model.failure) SetTextColor(dc,colors.quiet);
-        RECT label={px(17),px(3),px(295),px(32)};
+        SetTextColor(dc,titleColor());
+        // Reserve the header controls' width on both sides, including at fractional DPI.
+        int inset=px(titleInset);
+        RECT label={inset,px(3),scaleWidth-inset,px(32)};
 #if STAGE >= 3
-        label.right=px(234);
         drawHeaderIcons(dc,prefs.pinned,hover==Pin,hover==More || IsWindowVisible(menu),headerDown);
 #endif
-        DrawTextW(dc,name,-1,&label,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX|DT_VCENTER);
+        DrawTextW(dc,name,-1,&label,DT_SINGLELINE|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX|DT_VCENTER);
     }
     if (area.top<px(58) && area.bottom>=px(32)) {
         lastPainted=progressX();
@@ -156,10 +163,6 @@ static bool handlePanel(HWND w,UINT msg,WPARAM wp,LPARAM lp,LRESULT& result) {
 #endif
     case WM_PRINT: case WM_PAINT: case WM_PRINTCLIENT:
 #if STAGE >= 3
-        if (translucentText!=(prefs.transparency!=0)) {
-            translucentText=prefs.transparency!=0;
-            makeTitleFont(w);
-        }
         panelSurface.render(w,msg,wp,px(21),1,paint,prefs.transparency);
 #else
         panelSurface.render(w,msg,wp,px(21),1,paint);
@@ -186,7 +189,7 @@ static bool handlePanel(HWND w,UINT msg,WPARAM wp,LPARAM lp,LRESULT& result) {
 #endif
             if (dragging) {
                 preview=atX(x);
-                RECT trackArea={px(5),px(32),px(306),px(58)};
+                RECT trackArea={px(5),px(32),px(panelWidth-5),px(58)};
                 InvalidateRect(w,&trackArea,FALSE);
             } else InvalidateRect(w,nullptr,FALSE);
         }

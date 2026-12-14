@@ -42,16 +42,16 @@ try:
     assert player.stdout.readline().strip()=="Ready"
     app=sp.Popen([str(base/'.build/integration.exe')])
     v=wait(5,100)
-    press(155)
+    press(169)
     wait(4)
-    press(155)
+    press(169)
     v=wait(5)
     assert v[3],"seek unavailable"
-    press(155,44)
+    press(169,44)
     v=wait(5,120)
-    press(225)
+    press(241)
     v=wait(5,generation=v[0])
-    press(86)
+    press(97)
     wait(5,generation=v[0])
 finally:
     if app:

@@ -90,7 +90,7 @@ static bool settingsMessage(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         refresh();
         if (model.generation!=old) hideTip();
         if (model.rejected) {
-            showTip(L"Плеер отклонил команду",155,0);
+            showTip(L"Плеер отклонил команду",centerX,0);
             SetTimer(w,5,1700,nullptr);
         }
         return true;
