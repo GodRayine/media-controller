@@ -11,7 +11,7 @@ try {
         if ($LASTEXITCODE) {throw 'Compiler setup failed'}
     }
     $stage = 'ABCD'.IndexOf($Variant)
-    $name = if ($Probe -or $stage -lt 3) {".build/probe-$Variant"} else {"output/MediaPanel-2026.4.11.16"}
+    $name = if ($Probe -or $stage -lt 3) {".build/probe-$Variant"} else {"output/MediaPanel-2026.4"}
     $flags = @('-target','x86_64-windows-gnu','-std=c++17','-Os','-nostdlib','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-Werror',
         '-isystem','.build/compiler/ziglang/lib/libc/include/any-windows-any','-Wl,--entry,start','-Wl,--subsystem,windows',
         '-lkernel32','-luser32','-lshell32','-lgdi32','-s',"-DSTAGE=$stage")

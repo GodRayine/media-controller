@@ -1,10 +1,10 @@
-# Медиапульт · 2026.4.11.16
+# Медиапульт · 2026.4
 
 Компактная панель управления музыкой и видео через системный медиасеанс Windows.
 
-[Скачать альфу 2026.4.11.16 для Windows 11 x64](https://github.com/GodRayine/media-controller/releases/download/v2026.4.11.16/MediaPanel-2026.4.11.16.exe). В этой версии появились обложки, анимированное меню и поддержка темы и цвета акцента Windows.
+[Скачать Медиапульт 2026.4 для Windows 11 x64](https://github.com/GodRayine/media-controller/releases/download/v2026.4-r3/MediaPanel-2026.4.exe). Для работы достаточно самого EXE. Установка, права администратора и сеть ему не нужны.
 
-[Скачать стабильную версию 2026.4 для Windows 11 x64](https://github.com/GodRayine/media-controller/releases/download/v2026.4-r2/MediaPanel-2026.4.exe). Для работы достаточно самого EXE. Установка, права администратора и сеть ему не нужны.
+В [третьем стабильном выпуске](https://github.com/GodRayine/media-controller/releases/tag/v2026.4-r3) появились обложки, анимированное меню и поддержка темы и цвета акцента Windows.
 
 ![Пульт с тестовым треком](./tests/playing.png)
 ![Меню настроек](./tests/settings.png)
